@@ -58,7 +58,7 @@ delivery with manual ACK and unlimited retries (`queue.ts:12-15`).
 | ID | Effect | Fired by | Must be true before | Enforcer |
 | --- | --- | --- | --- | --- |
 | E1a | completion email | T3 | queued once | here, outbox only on changed row, consumer.ts:70 |
-| E1b | completion email | T3 | S3 complete | here, checks S2 instead, consumer.ts:66 |
+| E1b | completion email | T3 | S3 complete | none found in T3 or outbox. consumer.ts:66 checks only S2 |
 | E2 | chunk messages | T1 | file readable | elsewhere, object storage read-after-write, unverified |
 
 ### Findings

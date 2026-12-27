@@ -14,14 +14,14 @@ const [first, firstActions] = initialTransition(machine, input);
 
 // Subsequent events
 const snapshot = machine.resolveState({ value, context });
-if (!snapshot.can(event)) return rejected();
+if (snapshot.status !== 'active' || !snapshot.can(event)) return rejected();
 const [next, actions] = transition(machine, snapshot, event);
 ```
 
 - Creation runs the context factory. Include entry effects from
   `firstActions` on insert. If creation also transitions, check
-  `first.can(event)`, call `transition(machine, first, event)` and insert
-  the result with both action lists.
+  `first.status === 'active' && first.can(event)` before calling
+  `transition(machine, first, event)`. Insert the result with both action lists.
 - `can` runs guards. Keep them pure. For distinct rejection reasons inspect
   transitions to separate absent handlers from failed guards. Value equality
   misses targetless context changes.

@@ -98,8 +98,9 @@ Run formatter in check mode, lint, types, tests and affected comment readers
 once before editing and after every batch. Compare against that baseline.
 
 1. Delete one pattern per batch, then rewrite. Verify only approved comments
-   changed. Checks must match exactly. For **any** difference, even a new
-   pass, isolate and restore the responsible comment.
+   changed. Allow only explicitly approved documentation output changes.
+   For any other difference, even a new pass, isolate and restore the
+   responsible comment.
 2. Separate each refactor and workaround removal. Add a test for the case
    it handled. Require that test to pass and fix or revert other regressions.
 

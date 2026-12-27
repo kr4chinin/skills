@@ -11,9 +11,10 @@ machines. An explicit inventory adds a catalog of every candidate.
 
 ## 1. Discover candidates
 
-Trace or list as unreviewed each unit with two or more signals, or one
-with a concrete reachable failure. Look across components even when one
-already uses an enum, reducer or statechart.
+Trace or list as unreviewed each unit with two or more signals. For one
+signal, first check failure and reset paths (e.g. does rejection clear
+`loading`?). Trace reachable failures and list unchecked paths. Look across
+components even when one already uses an enum, reducer or statechart.
 
 - Several flags for one process, separately toggled exclusive views,
   widely assigned status without transition rules, mutable refs or fields.
