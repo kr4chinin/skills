@@ -105,8 +105,8 @@ once before editing and after every batch. Compare against that baseline.
    it handled. Require that test to pass and fix or revert other regressions.
 
 Commit only on request or per project workflow. Report applied items,
-skips with reasons and unavailable checks. Only tested code changes may
-have intended differences.
+skips with reasons and unavailable checks. Only tested code changes and
+explicitly approved docs output may differ as intended.
 
 Offer a rule for `AGENTS.md` or `CLAUDE.md` based on Keep examples, including
 tool syntax and ticketed TODOs. Add it only with consent.
