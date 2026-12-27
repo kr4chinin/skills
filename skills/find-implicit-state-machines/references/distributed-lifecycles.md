@@ -15,5 +15,6 @@ from repository evidence. Name assumptions. Code presence cannot prove execution
   effect, persistence and ACK. What can successors discover, lose or repeat?
   Preserve idempotency. A database transaction cannot cover an external call.
 - **Recovery.** Trace durable wakeups, retries or reconciliation, including
-  expired leases. Each pass must advance or reschedule. Check that a failing
-  record or fixed first page cannot starve later eligible records.
+  expired leases. Each pass must advance or reschedule. Do bounded batches
+  eventually reach all eligible work despite filters, failing records or
+  fixed first pages?
