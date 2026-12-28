@@ -1,182 +1,127 @@
 ---
 name: recover-semantic-model
-description: Recover a program's minimal semantic model (the state that changes what users see, how its transitions repeat and reorder, what each effect requires). Use when asked to recover or audit that model, to check what is idempotent or order-dependent, or to split a refactor into provably equivalent and "trust me" changes.
+description: Recover or audit a program's minimal semantic model. Use to check idempotency, ordering and effect preconditions or split refactors into provably equivalent and "trust me" changes.
 ---
 
 # Recover the semantic model
 
-Recover the program's minimal semantic model: the smallest description of
-its state, transitions and dependencies that predicts what its users
-observe. Every finding points at a row of the model; one that names no row
-is ordinary code review.
+Build the smallest model predicting observable behaviour. Stay read-only
+unless asked. No edits, tests or tickets by default.
 
-Stay read-only unless asked: no edits, tests or tickets. By default build
-the three tables and run the four passes; split refactors when the request
-mentions them or names a diff. Asked for one part, do that part and the rows
-it needs. Read the [report layout](references/report.md) before the first
-table: its worked example shows how full each cell should be.
+Use the requested scope. Ask which program if ambiguous. Define the
+**screen** as everything people or their systems observe, including UI,
+responses, messages, shared records, money movement, returns, throws and
+callbacks. On large scopes model one lifecycle or component at a time,
+main flows first. Record revision, inclusions and omissions.
 
-## Scope and screen
+Default to three tables followed by four passes. Include the refactor split
+when asked about refactors or given a diff. For partial requests build only
+the requested part and prerequisite rows.
 
-Use the scope the user gave; with several programs and no hint, ask which.
-Report what you modelled, what you skipped and the revision you read.
+## 1. Build the model
 
-The screen is where a person, or a system acting for them, observes the
-program: what a UI renders; a service's responses, messages, records other
-programs read and money it moves; a library's returns, throws and callbacks.
+Read the [report layout and worked tables](references/report.md) first.
+Use their columns and depth. Check indirect writers and enforcers too,
+including middleware, ORM hooks, triggers, constraints and queue configuration.
 
-Number rows S1, T1, E1, one row per stored copy of a fact, not per
-variable. On a large scope, model one lifecycle or component at a time (a
-job, a document, a family of consumers), main flows first, and list the rest
-as not modelled.
+**State (S).** Record one row per stored copy of a fact. Include persistent,
+memory, client and external state (queues, caches, workflow engines) and
+behaviour-selecting configuration. For each give location, writers
+(`path:line` or T row, `unknown` outside), readers towards the screen
+(or `unobserved`) and source or copied S row. Counters, caches and messages
+can duplicate facts.
 
-## 1. State: every value that changes what the user sees
+**Transitions (T).** For every event writing state or firing effects
+(actions, requests, deliveries, timers, retries, recovery), list writes and
+guards. Cite code for each classification.
 
-Stored fields, in-memory and client state, values held by another system (a
-queue, a cache, a workflow engine), configuration that selects behaviour.
+- **Idempotent** means repeating leaves identical state and adds no effect.
+- **Commutes** means identical state and effects in either order including
+  interleavings. Require atomicity for read-modify-write.
+- **Order-dependent** pairs need both sides' check-to-write protection
+  (lock, predicate, sufficient isolation or none) and what selects order
+  (sequence, `await` or nothing). A lock excludes without choosing order.
 
-| ID | Value | Lives in | Writers | Readers on the way to the screen | Source, or copy of |
-| -- | ----- | -------- | ------- | -------------------------------- | ------------------ |
+Compare pairs that can arrive either way and share rows, readers or
+preconditions, including writes affecting the other's guard. Send order
+cannot guarantee arrival order. Mark unknown repeats or pairs `unknown`
+as coverage gaps.
 
-- **Writers**: `path:line` or a T row; outside the repository, `unknown`.
-- **Copy of**: the row restates another, like a counter beside the rows it
-  counts, a cached status or a field repeated in a message.
-- A value nothing reads stays, with `unobserved` as its readers.
+**Dependencies (E).** For each observable or outgoing effect name its
+trigger and give one row per precondition (E1a, E1b). Classify each enforcer.
 
-## 2. Transitions: what commutes, what's idempotent, what's order-dependent
+- **here** with `path:line` for a check, type, transaction or constraint.
+  Trace any copy the check trusts.
+- **elsewhere** with caller, database, broker or service and documented
+  guarantee or `unverified`.
+- **none found** with search scope.
 
-Every event that writes a state row or fires an effect: a user action, a
-request, a delivered message, a timer, a retry, a recovery job. Cite the line
-behind each classification.
+Finish every S, T and E cell, including repeat and eligible pair
+classifications, before looking for defects.
 
-| ID | Event | Writes | Guard | Applied twice | Against other transitions |
-| -- | ----- | ------ | ----- | ------------- | ------------------------- |
+## 2. Run four passes
 
-- **Idempotent**: applied twice, same state and no new effect.
-- **Commutes**: same state and effects in either order, interleaved included;
-  a read then a write commutes only if the two are atomic.
-- **Order-dependent**: name what makes each side atomic from check to write
-  (a lock, a conditional write, a transaction whose isolation covers its
-  read, or nothing) and what picks the order (a sequence number, an
-  `await`, or nothing). A lock excludes; it does not pick.
+1. **Nondeterminism.** Cite intended delivery multiplicity, ordering and
+   bounds per queue, retry loop, webhook or scheduler. Mark missing intent
+   `unstated`, flag for owner decision and continue. Test the model against
+   non-idempotent repeats, unordered non-atomic transitions, unchosen orders
+   with a wrong outcome and `await` gaps between checks and effects.
+2. **Invariants.** Report each `none found` with its search. For outside
+   contracts describe the visible consequence if the guarantee changes.
+3. **Drift.** List both sets of writers for each copy. Check separate commits,
+   partial repeats and mismatched lifetimes. Identify the source, displayed
+   copy and value guarding each effect.
+4. **Wasted work.** Give the cost of unread values, discarded results,
+   swallowed errors and work repeated despite a retained result. Treat
+   possible external readers as a contract question.
 
-Classify only pairs that can land in both orders and touch the same rows,
-the same reader or each other's preconditions; requests sent in order can
-still land out of order. Write `unknown` rather than guess; it is a coverage
-gap, not a finding.
+## 3. Challenge each candidate
 
-## 3. Dependencies: what must be true before each effect fires
+Anchor it to violated S, T and E rows. Minimise the **breaking input**.
 
-An effect leaves the program or reaches the screen: a response, a rendered
-value, a message, a charge, a call to another system. One row per
-precondition (E1a, E1b).
+- `start:` with named state, numbered testable steps (call, delivery, crash,
+  clock advance, stored row), `seen:` and `expected:` at the screen.
+- Removing any step must stop the failure. Use one entity and two parties
+  unless more are essential.
+- Cite each step at `path:line`. Comments or unread code leave it
+  `unverified`. Count verified citations (e.g. `4/4 steps cited`).
 
-| ID | Effect | Fired by | Must be true before | Enforcer |
-| -- | ------ | -------- | ------------------- | -------- |
+Never invent inputs. State assumptions and, for latent risks, the breaking
+change. For unobserved work give reader search and cost instead.
 
-The enforcer is **here** (a check, constraint, transaction or type, with
-`path:line`; a check against a copy is only as good as the copy),
-**elsewhere** (a named caller, database, broker or service, with where the
-guarantee is stated, or `unverified`), or **none found** (with where you
-searched).
+Reread cited code literally. A `try` around `return send()` misses async
+rejection. Check all writers, guards and alternative routes. If local
+protections rule out every route, drop with `path:line`. External protections
+become contracts. Merge symptoms breaking at the same row and step.
+Link interacting fixes.
 
-## Then find
+## 4. Split refactors when requested
 
-The model is done when every S row names its writers, its readers (or
-`unobserved`) and its source or the row it copies, every T row classifies
-its repeat and its pairs (or `unknown`) and every E row names its enforcer.
-Then run all four passes; a candidate becomes a finding only after
-[Check each finding](#check-each-finding).
+Use the supplied diff or state the fallback (current branch versus default,
+including uncommitted changes). Mark empty diffs uncovered. Separate declared
+behaviour changes.
 
-- **Nondeterminism in awaits, retries and event order.** For each queue,
-  retry loop, webhook or scheduler, first state the intended delivery (at
-  most or at least once, ordered or not, bounded or not) with the line that
-  shows it; if nothing says, mark it `unstated`, list it under Decisions
-  for the owner and continue. A candidate is a repeat meeting a cell that
-  is not idempotent; two unordered events meeting a transition that is not
-  atomic, or a pair whose order nothing picks and one outcome is wrong; or
-  an `await` between an enforcer's check and its effect.
-- **Invariants enforced by hope.** A precondition whose enforcer is **none
-  found**, reported with your search. **Elsewhere** is a contract: record
-  what the user sees if it changes.
-- **One fact stored in two places, drifting.** For each copy row, list the
-  writers of both. They drift when a writer updates one outside the other's
-  atomic step, a retry repeats one write, or their lifetimes differ. Say
-  which is the source, which the screen reads, which guards an effect.
-- **Work that never reaches the screen.** `unobserved` rows, discarded
-  results, swallowed errors, paid work repeated although its first result
-  was kept. Give the cost. No reader here may mean a reader elsewhere: a
-  contract question.
+- **Provably equivalent** requires a one-line argument preserving every row,
+  effect result and order for all inputs. Consider renames, moves, extractions
+  preserving calls and proven commutations. Tests support but cannot replace
+  the argument.
+- **Trust me** covers the rest. Scrutinise awaits, transaction boundaries,
+  error handling, defaults, predicates, serialisation, retries and ACKs.
+  Give the minimal input with old and new results, or `no breaking input found`
+  with the assumption. Index only demonstrated breaks as findings and
+  detail them once, here.
 
-## Check each finding
+## Report and handoffs
 
-Candidates fail when the code was misread, an enforcer already covers the
-case, or two share a root cause. Before reporting one:
+Use the linked layout in the user's language. Replay inputs against current
+code before implementing fixes.
 
-1. **Anchor it** to the S, T and E rows it violates.
-2. **Give its smallest breaking input** (below). Unobserved work gives the
-   reader search and the cost instead; a latent invariant gives the
-   assumption and the change that would break it.
-3. **Try to disprove it.** Read each cited line literally: a `try` around
-   `return send()` catches nothing from the unawaited promise. Look along
-   the writers and guards of its rows for a check that rejects a step, then
-   try other routes to the same rows. If this program rejects them all, drop
-   it as ruled out with the `path:line`; if only another system does, record
-   the contract.
-4. **Merge by root cause**: inputs that break at the same row and step are
-   one finding with several symptoms. Link findings whose fixes interact.
+- `find-implicit-state-machines` deepens lifecycle reachability, ownership,
+  persistence and recovery for queues, workers, leases and workflows.
+  Retain delivery, idempotency and effect checks here. Rank impact
+  independently of trace confidence.
+- `convert-state-machines-to-actors` puts multiple persisted-state writers
+  behind one owner. It edits code. Run only on request.
 
-### Smallest breaking input
-
-A numbered event sequence from a named state to a wrong result on the
-screen, as `start:`, steps, `seen:` and `expected:` (see F1 in the
-[worked example](references/report.md#worked-example)).
-
-- Each step is something a test can drive: a call, a delivered message, a
-  killed process, a clock advance, a stored row. Prose is not an input.
-- Removing any step removes the failure. One entity, two parties unless a
-  third is needed.
-- Each step cites its `path:line`; a comment or unread code makes it
-  `unverified`. The count (`4/4 steps cited`) is the evidence level.
-- If you cannot build one, name the assumption instead. Never invent one.
-
-## Last, split my refactors into "provably equivalent" and "trust me"
-
-Take the diff given; without one, the current branch against the default
-branch, uncommitted changes included, and say so. If empty, report the split
-as not covered. A change described as altering behaviour is not a refactor;
-list it apart.
-
-- **Provably equivalent**: no row, effect result or effect order changes for
-  any input, and the argument fits in a line: a rename, a move, an
-  extraction keeping calls and order, a reordering the transition table
-  shows commutes. Passing tests are evidence, not the argument.
-- **Trust me**: anything else, notably an `await` added, removed or moved, a
-  shifted transaction boundary, error handling moved across a call, a
-  changed default, predicate or serialisation, anything near retries or
-  acknowledgement.
-
-For each "trust me", give the smallest input that breaks it, with the old
-result and the new, or `no breaking input found` and the assumption. One
-that breaks is a finding, reported once, here.
-
-## Report
-
-Write in the user's language, following the
-[report layout](references/report.md). The report describes one revision:
-before implementing a finding, replay its input against the current code.
-
-## Related skills
-
-When one is not installed, don't reproduce its method: list the hand-off as
-not covered with the install command.
-
-- `find-implicit-state-machines`: reachable states of a lifecycle row, and
-  ownership, persistence and recovery of queues, workers, leases and
-  workflows; their delivery, idempotency and effect preconditions stay in
-  this model. Keep this report's layout.
-  `npx skills add kr4chinin/skills --skill find-implicit-state-machines`
-- `convert-state-machines-to-actors`: the fix when several writers of one
-  persisted state must go behind one owner. It edits code: run it only when
-  asked.
-  `npx skills add kr4chinin/skills --skill convert-state-machines-to-actors`
+For missing skills, leave their work uncovered, say so and give
+`npx skills add kr4chinin/skills --skill <name>` with the actual name.
